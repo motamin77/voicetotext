@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تبدیل صوت به متن</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Tahoma, Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; }
+        .container { background: white; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); padding: 40px; width: 100%; max-width: 600px; }
+        h1 { text-align: center; color: #333; margin-bottom: 30px; font-size: 24px; }
+        .upload-area { border: 2px dashed #667eea; border-radius: 12px; padding: 40px 20px; text-align: center; cursor: pointer; transition: all 0.3s ease; background: #f8f9ff; margin-bottom: 20px; }
+        .upload-area:hover { background: #eef1ff; border-color: #764ba2; }
+        .upload-area.dragover { background: #e0e7ff; border-color: #764ba2; }
+        .upload-area.has-file { border-color: #4caf50; background: #f1f8e9; }
+        .upload-icon { font-size: 48px; color: #667eea; margin-bottom: 15px; }
+        .upload-text { color: #666; font-size: 14px; }
+        .upload-text span { color: #667eea; font-weight: bold; text-decoration: underline; }
+        #fileInput { display: none; }
+        .file-info { display: none; background: #f0f4ff; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .file-info.visible { display: block; }
+        .file-name { font-size: 14px; color: #333; margin-bottom: 5px; word-break: break-all; }
+        .file-size { font-size: 12px; color: #888; }
+        .remove-file { background: #ff5252; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; float: left; margin-top: 5px; }
+        .remove-file:hover { background: #ff1744; }
+        .convert-btn { width: 100%; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; }
+        .convert-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(102,126,234,0.4); }
+        .convert-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .loading { display: none; text-align: center; padding: 20px; }
+        .loading.visible { display: block; }
+        .spinner { width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #667eea; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 15px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .loading-text { color: #666; font-size: 14px; }
+        .result { display: none; margin-top: 25px; }
+        .result.visible { display: block; }
+        .result-label { font-size: 14px; color: #666; margin-bottom: 10px; }
+        .result-text { background: #f8f9ff; padding: 20px; border-radius: 8px; border: 1px solid #e0e7ff; color: #333; font-size: 16px; line-height: 1.8; white-space: pre-wrap; word-wrap: break-word; max-height: 300px; overflow-y: auto; }
+        .copy-btn { margin-top: 10px; padding: 10px 20px; background: #667eea; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+        .copy-btn:hover { background: #5568d3; }
+        .error { display: none; background: #ffebee; color: #c62828; padding: 15px; border-radius: 8px; margin-top: 20px; border: 1px solid #ffcdd2; }
+        .error.visible { display: block; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>&#x1f399;&#xfe0e; تبدیل صوت به متن</h1>
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">&#x1f4c1;</div>
+            <div class="upload-text">فایل صوتی را اینجا بکشید و رها کنید<br>یا <span>کلیک کنید</span> برای انتخاب فایل</div>
+            <input type="file" id="fileInput" accept="audio/*">
+        </div>
+        <div class="file-info" id="fileInfo">
+            <button class="remove-file" id="removeFile">&#x2715; حذف</button>
+            <div class="file-name" id="fileName"></div>
+            <div class="file-size" id="fileSize"></div>
+        </div>
+        <button class="convert-btn" id="convertBtn" disabled>تبدیل به متن</button>
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <div class="loading-text">در حال پردازش صوت، لطفا صبر کنید...</div>
+        </div>
+        <div class="result" id="result">
+            <div class="result-label">متن استخراج شده:</div>
+            <div class="result-text" id="resultText"></div>
+            <button class="copy-btn" id="copyBtn">&#x1f4cb; کپی متن</button>
+        </div>
+        <div class="error" id="error"></div>
+    </div>
+    <script>
+        const API_URL = "https://partai.gw.isahab.ir/avanegar/v2/avanegar/request";
+        const API_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzeXN0ZW0iOiJzYWhhYiIsImNyZWF0ZVRpbWUiOiIxNDA1MDMyMTEzNTExMzc1MSIsInVuaXF1ZUZpZWxkcyI6eyJ1c2VybmFtZSI6ImI0NWFlOTNjLTkxMTUtNDU5YS04OTM3LTM4YTI2M2MyM2NhZiJ9LCJncm91cE5hbWUiOiJkZTE0YzlmM2Y2MjQ2YmEzODcwYzMxYTM3NzQ0ODgyYyIsImRhdGEiOnsic2VydmljZUlEIjoiNGVkNzY5ZTYtNDgxNC00ZGNiLWEzZWQtZTU1ZWI5Y2FiZjhlIiwicmFuZG9tVGV4dCI6Im5VVjlnIn19.WjQ9AfJZNfs_vvvZVuTa_kvsEPd09pJFnXEDhnf6V_A";
+        const uploadArea = document.getElementById("uploadArea");
+        const fileInput = document.getElementById("fileInput");
+        const fileInfo = document.getElementById("fileInfo");
+        const fileName = document.getElementById("fileName");
+        const fileSize = document.getElementById("fileSize");
+        const removeFile = document.getElementById("removeFile");
+        const convertBtn = document.getElementById("convertBtn");
+        const loading = document.getElementById("loading");
+        const result = document.getElementById("result");
+        const resultText = document.getElementById("resultText");
+        const copyBtn = document.getElementById("copyBtn");
+        const errorDiv = document.getElementById("error");
+        let selectedFile = null;
+        function formatBytes(bytes) {
+            if (bytes === 0) return "0 بایت";
+            const k = 1024;
+            const sizes = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت"];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return Math.round(bytes / Math.pow(k, i) * 100) / 100 + " " + sizes[i];
+        }
+        uploadArea.addEventListener("click", () => fileInput.click());
+        uploadArea.addEventListener("dragover", (e) => { e.preventDefault(); uploadArea.classList.add("dragover"); });
+        uploadArea.addEventListener("dragleave", () => { uploadArea.classList.remove("dragover"); });
+        uploadArea.addEventListener("drop", (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove("dragover");
+            if (e.dataTransfer.files.length) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+        fileInput.addEventListener("change", () => {
+            if (fileInput.files.length) {
+                handleFile(fileInput.files[0]);
+            }
+        });
+        function handleFile(file) {
+            if (!file.type.startsWith("audio/")) {
+                showError("لطفا یک فایل صوتی معتبر انتخاب کنید.");
+                return;
+            }
+            selectedFile = file;
+            fileName.textContent = file.name;
+            fileSize.textContent = formatBytes(file.size);
+            fileInfo.classList.add("visible");
+            uploadArea.classList.add("has-file");
+            convertBtn.disabled = false;
+            errorDiv.classList.remove("visible");
+            result.classList.remove("visible");
+        }
+        removeFile.addEventListener("click", () => {
+            selectedFile = null;
+            fileInput.value = "";
+            fileInfo.classList.remove("visible");
+            uploadArea.classList.remove("has-file");
+            convertBtn.disabled = true;
+            result.classList.remove("visible");
+            errorDiv.classList.remove("visible");
+        });
+        convertBtn.addEventListener("click", async () => {
+            if (!selectedFile) return;
+            convertBtn.disabled = true;
+            loading.classList.add("visible");
+            result.classList.remove("visible");
+            errorDiv.classList.remove("visible");
+            
+            console.log("=== شروع فرآیند تبدیل ===");
+            console.log("فایل انتخاب شده:", selectedFile);
+            console.log("نام فایل:", selectedFile.name);
+            console.log("نوع فایل:", selectedFile.type);
+            console.log("حجم فایل:", selectedFile.size, "بایت");
+            console.log("URL API:", API_URL);
+            
+            const formData = new FormData();
+            formData.append("model", "default");
+            formData.append("srt", "false");
+            formData.append("inverseNormalizer", "false");
+            formData.append("timestamp", "false");
+            formData.append("audio", selectedFile, selectedFile.name);
+            formData.append("spokenPunctuation", "false");
+            formData.append("punctuation", "false");
+            formData.append("numSpeakers", "0");
+            formData.append("diarize", "false");
+            formData.append("hotwords[]", "");
+            
+            console.log("FormData موارد:");
+            for (let [key, value] of formData.entries()) {
+                console.log(`  ${key}:`, value);
+            }
+            
+            try {
+                console.log("در حال ارسال درخواست...");
+                const response = await fetch(API_URL, {
+                    method: "POST",
+                    headers: {
+                        "gateway-token": API_TOKEN,
+                        "accept": "application/json"
+                    },
+                    body: formData
+                });
+                
+                console.log("وضعیت پاسخ:", response.status, response.statusText);
+                console.log("هدر‌های پاسخ:", [...response.headers.entries()]);
+                
+                if (!response.ok) {
+                    const errText = await response.text();
+                    console.error("خطای سرور:", errText);
+                    throw new Error("خطا در سرور (" + response.status + "): " + errText);
+                }
+                
+                const data = await response.json();
+                console.log("پاسخ JSON:", data);
+                
+                let text = "";
+                if (data.text) {
+                    text = data.text;
+                } else if (data.transcript) {
+                    text = data.transcript;
+                } else if (data.result) {
+                    text = typeof data.result === "string" ? data.result : JSON.stringify(data.result);
+                } else if (typeof data === "string") {
+                    text = data;
+                } else {
+                    text = JSON.stringify(data, null, 2);
+                }
+                
+                console.log("متن استخراج شده:", text);
+                resultText.textContent = text || "متنی یافت نشد.";
+                result.classList.add("visible");
+            } catch (err) {
+                console.error("خطا در پردازش:", err);
+                console.error("نوع خطا:", err.name);
+                console.error("ذخیره خطا:", err.stack);
+                
+                let errorMsg = "خطا: " + err.message;
+                if (err.message.includes("Failed to fetch") || err.message.includes("CORS")) {
+                    errorMsg = "خطا در ارتباط با سرور. احتمالاً مشکل CORS وجود دارد.\n\n" +
+                              "راه‌حل‌ها:\n" +
+                              "1. از اکستنشن CORS مرورگر استفاده کنید\n" +
+                              "2. یا فایل proxy.py را اجرا کنید\n" +
+                              "3. یا مستقیماً با curl تست کنید\n\n" +
+                              "دetailed error: " + err.message;
+                }
+                showError(errorMsg);
+            } finally {
+                console.log("=== فرآیند پایان یافت ===");
+                loading.classList.remove("visible");
+                convertBtn.disabled = false;
+            }
+        });
+        copyBtn.addEventListener("click", () => {
+            navigator.clipboard.writeText(resultText.textContent).then(() => {
+                copyBtn.textContent = "&#x2705; کپی شد!";
+                setTimeout(() => { copyBtn.textContent = "&#x1f4cb; کپی متن"; }, 2000);
+            }).catch(() => {
+                const textarea = document.createElement("textarea");
+                textarea.value = resultText.textContent;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand("copy");
+                document.body.removeChild(textarea);
+                copyBtn.textContent = "&#x2705; کپی شد!";
+                setTimeout(() => { copyBtn.textContent = "&#x1f4cb; کپی متن"; }, 2000);
+            });
+        });
+        function showError(msg) {
+            errorDiv.textContent = msg;
+            errorDiv.classList.add("visible");
+        }
+    </script>
+</body>
+</html>
